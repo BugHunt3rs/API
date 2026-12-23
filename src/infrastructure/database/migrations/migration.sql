@@ -106,14 +106,12 @@ ON UPDATE NO ACTION ON DELETE NO ACTION;
 ALTER TABLE "chemical"
 ADD FOREIGN KEY("compatibility_group_id") REFERENCES "compatibility_group"("id")
 ON UPDATE NO ACTION ON DELETE NO ACTION;
-
 ALTER TABLE "chemical_cargo"
 ADD FOREIGN KEY("chemical_id") REFERENCES "chemical"("id")
 ON UPDATE NO ACTION ON DELETE NO ACTION;
 ALTER TABLE "chemical_cargo"
 ADD FOREIGN KEY("delivered_documentation_id") REFERENCES "required_documentation"("id")
 ON UPDATE NO ACTION ON DELETE NO ACTION;
-
 ALTER TABLE "chemical_cargo"
 ADD FOREIGN KEY("required_documentation_id") REFERENCES "required_documentation"("id")
 ON UPDATE NO ACTION ON DELETE NO ACTION;
@@ -177,3 +175,9 @@ values
 ('Ana Souza'),
 ('Carlos Lima'),
 ('Marina Alves');
+
+INSERT INTO role (name, description)
+VALUES
+('ADMIN', 'Administrador'),
+('OPERATOR', 'Operador'),
+('DISPATCHER', 'Despachante');
