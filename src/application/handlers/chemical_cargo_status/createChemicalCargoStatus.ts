@@ -8,7 +8,7 @@ const createChemicalCargoStatus = createHandler(
   async ({ request, response }) => {
     const body: NewChemicalCargoStatus = request.body;
 
-    if (!hasProperties(body, ["description"])) {
+    if (!hasProperties(body, ["description"]).get) {
       response.status(400).json({ error: ERROR_MESSAGES.BAD_REQUEST });
       return;
     }

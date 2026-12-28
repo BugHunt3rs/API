@@ -15,7 +15,7 @@ const createChemical = createHandler(async ({ request, response }) => {
       "risk_class_id",
       "compatibility_group_id",
       "status",
-    ]) ||
+    ]).get ||
     typeof body.name !== "string" ||
     !body.name.trim() ||
     typeof body.status !== "boolean"
