@@ -32,4 +32,6 @@ jobs:
           DATABASE_PASSWORD: ${{secrets.DATABASE_PASSWORD}}
           DATABASE_URL: ${{secrets.DATABASE_URL}}
           PORT: ${{secrets.API_PORT}}
+          ADMIN_USER_PASSWORD: ${{secrets.ADMIN_USER_PASSWORD}}
+          JWT_SECRET: ${{secrets.JWT_SECRET}}
         run: docker compose up -d --build

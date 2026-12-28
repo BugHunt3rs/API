@@ -1,6 +1,7 @@
 import "dotenv/config";
 import express from "express";
 import swaggerUi from "swagger-ui-express";
+import seedAdmin from "./infrastructure/database/seedAdmin";
 import { openApiDocument, swaggerOptions } from "./routes/docs/swaggerDocs";
 import v1Router from "./routes/v1/v1Router";
 
@@ -20,6 +21,18 @@ app.use(
 app.use(express.json());
 app.use("/v1", v1Router);
 
-app.listen(port, () => {
-  console.log(`Running on port ${port}`);
+async function startServer() {
+  const createdAdmin = await seedAdmin();
+  if (createdAdmin) {
+    console.log(`Initial administrator "${createdAdmin.login}" created.`);
+  }
+
+  app.listen(port, () => {
+    console.log(`Running on port ${port}`);
+  });
+}
+
+startServer().catch((error) => {
+  console.error("Failed to start server:", error);
+  process.exit(1);
 });
