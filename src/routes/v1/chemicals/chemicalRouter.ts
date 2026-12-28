@@ -1,4 +1,5 @@
 import express from "express";
+import { authorize } from "../../middlewares/authenticate";
 import createChemical from "../../../application/handlers/chemicals/createChemical";
 import readChemicals from "../../../application/handlers/chemicals/readChemicals";
 import updateChemical from "../../../application/handlers/chemicals/updateChemicals";
@@ -8,9 +9,9 @@ import deactivateChemical from "../../../application/handlers/chemicals/deactiva
 
 export const chemicalRouter = express.Router();
 
-chemicalRouter.post("/", createChemical);
-chemicalRouter.get("/", readChemicals);
-chemicalRouter.get("/:id", readChemicalById);
-chemicalRouter.patch("/deactivate/:id", deactivateChemical);
-chemicalRouter.patch("/:id", updateChemical);
-chemicalRouter.delete("/:id", deleteChemical);
+chemicalRouter.post("/", authorize("ADMIN", "OPERATOR"), createChemical);
+chemicalRouter.get("/", authorize("ADMIN", "OPERATOR", "DISPATCHER"), readChemicals);
+chemicalRouter.get("/:id", authorize("ADMIN", "OPERATOR", "DISPATCHER"), readChemicalById);
+chemicalRouter.patch("/deactivate/:id", authorize("ADMIN", "OPERATOR"), deactivateChemical);
+chemicalRouter.patch("/:id", authorize("ADMIN", "OPERATOR"), updateChemical);
+chemicalRouter.delete("/:id", authorize("ADMIN", "OPERATOR"), deleteChemical);

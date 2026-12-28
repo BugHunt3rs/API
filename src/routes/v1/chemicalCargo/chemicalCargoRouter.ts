@@ -6,19 +6,21 @@ import readChemicalCargoById from "@/application/handlers/chemical_cargo/readChe
 import readChemicalCargos from "@/application/handlers/chemical_cargo/readChemicalCargos";
 import releaseChemicalCargo from "@/application/handlers/chemical_cargo/releaseChemicalCargo";
 import updateChemicalCargoStatus from "@/application/handlers/chemical_cargo/updateChemicalCargoStatus";
+import { authorize } from "@/routes/middlewares/authenticate";
 import express from "express";
 
 export const chemicalCargoRouter = express.Router();
 
-chemicalCargoRouter.post("/", createChemicalCargo);
-chemicalCargoRouter.get("/", readChemicalCargos);
-chemicalCargoRouter.get("/:id", readChemicalCargoById);
-chemicalCargoRouter.patch("/:id", updateChemicalCargoStatus);
-chemicalCargoRouter.patch("/block/:id", blockChemicalCargo);
-chemicalCargoRouter.patch("/release/:id", releaseChemicalCargo);
-chemicalCargoRouter.patch("/cancel/:id", cancelChemicalCargo);
+chemicalCargoRouter.post("/", authorize("ADMIN", "OPERATOR"), createChemicalCargo);
+chemicalCargoRouter.get("/", authorize("ADMIN", "OPERATOR", "DISPATCHER"), readChemicalCargos);
+chemicalCargoRouter.get("/:id", authorize("ADMIN", "OPERATOR", "DISPATCHER"), readChemicalCargoById);
+chemicalCargoRouter.patch("/:id", authorize("ADMIN", "OPERATOR"), updateChemicalCargoStatus);
+chemicalCargoRouter.patch("/block/:id", authorize("ADMIN", "OPERATOR"), blockChemicalCargo);
+chemicalCargoRouter.patch("/release/:id", authorize("ADMIN", "OPERATOR"), releaseChemicalCargo);
+chemicalCargoRouter.patch("/cancel/:id", authorize("ADMIN", "OPERATOR"), cancelChemicalCargo);
 chemicalCargoRouter.patch(
   "/documentation/:id",
+  authorize("ADMIN", "OPERATOR"),
   deliverChemicalCargoDocumentation,
 );
 
