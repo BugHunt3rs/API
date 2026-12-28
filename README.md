@@ -35,6 +35,10 @@ O que a API faz:
 - Registra cargas vinculadas a um produto **ativo**, com quantidade, origem, destino, responsável técnico e documentação exigida.
 - Move a carga entre os status (`Registered`, `Under Analyses`, `Under inspection`, `Released`, `Blocked`, `Moving`, `Done` e `Canceled`), recusando qualquer transição fora do fluxo permitido.
 - Exige a entrega da documentação antes de a carga seguir para inspeção e antes de ser liberada.
+- Gerencia usuários com três perfis (`ADMIN`, `OPERATOR` e `DISPATCHER`), com senhas armazenadas com hash `scrypt` e nunca retornadas nas respostas.
+- Autentica usuários via rota unificada (`POST /v1/auth`) com emissão de token Bearer assinado (`HMAC-SHA256`, válido por 8 horas).
+- Protege todas as rotas da API (exceto `POST /v1/auth`) por autenticação e autorização por perfil, retornando `401` quando não autenticado e `403` quando o perfil não tem permissão.
+- Cria automaticamente o primeiro administrador na inicialização da API via seed em TypeScript (`seedAdmin.ts`), também executável por `npm run seed`.
 - Registra logs das criações, das alterações e dos erros, e exibe as requisições recebidas no console.
 
 ## Problema que resolve
@@ -146,6 +150,11 @@ Todas ficam no arquivo `.env` (que não vai para o Git). O `.env.example` é o m
 | `DATABASE_PASSWORD` | Senha do banco | `quimiport` |
 | `DATABASE_URL` | URL de conexão usada pela API | veja abaixo |
 | `PORT` | Porta em que a API escuta | `3000` |
+| `ADMIN_USER_PASSWORD` | Senha do primeiro administrador (hash `scrypt` gerado automaticamente no seed); obrigatória na primeira criação | `sua-senha-segura` |
+| `ADMIN_USER_NAME` | Nome do primeiro administrador | `Administrator` (padrão) |
+| `ADMIN_USER_EMAIL` | Email do primeiro administrador | `admin@quimiport.local` (padrão) |
+| `ADMIN_USER_LOGIN` | Username do primeiro administrador | `admin` (padrão) |
+| `JWT_SECRET` | Chave usada para assinar os tokens | uma chave secreta longa |
 
 `DATABASE_URL` muda conforme onde a API roda:
 
@@ -156,6 +165,36 @@ DATABASE_URL="postgresql://quimiport:quimiport@localhost:5432/quimiport?schema=p
 # API dentro do Docker Compose (o host é o nome do serviço)
 DATABASE_URL="postgresql://quimiport:quimiport@database:5432/quimiport?schema=public"
 ```
+
+### Usuários e autenticação
+
+Os perfis de usuário são `ADMIN`, `OPERATOR` e `DISPATCHER`. A autenticação é feita pela rota pública unificada:
+
+| Método | Rota | Acesso |
+| :-- | :-- | :-- |
+| `POST` | `/v1/auth` | Público |
+
+O corpo espera `{ "username": "...", "password": "..." }` e devolve `{ "data": { "access_token": "..." } }`. O token expira em 8 horas e deve ser enviado nas demais rotas no cabeçalho `Authorization: Bearer <access_token>`.
+
+| Recurso | Rotas | Perfis permitidos |
+| :-- | :-- | :-- |
+| Administradores | `GET /v1/admins`, `PUT /v1/admins/:id`, `DELETE /v1/admins/:id` | `ADMIN` |
+| Operadores | `POST /v1/operators`, `PUT /v1/operators/:id`, `DELETE /v1/operators/:id` | `ADMIN` |
+| Operadores (consulta) | `GET /v1/operators` | `ADMIN`, `OPERATOR` |
+| Despachantes | `POST /v1/dispatchers`, `PUT /v1/dispatchers/:id`, `DELETE /v1/dispatchers/:id` | `ADMIN`, `OPERATOR` |
+| Despachantes (consulta) | `GET /v1/dispatchers` | `ADMIN`, `OPERATOR`, `DISPATCHER` |
+| Produtos, cargas e status (`GET`) | `GET /v1/chemical*`, `GET /v1/chemicalCargo*`, `GET /v1/chemicalCargoStatus*` | `ADMIN`, `OPERATOR`, `DISPATCHER` |
+| Produtos, cargas e status (alteração) | `POST`, `PATCH`, `DELETE` em `/v1/chemical*`, `/v1/chemicalCargo*`, `/v1/chemicalCargoStatus*` | `ADMIN`, `OPERATOR` |
+
+Listagens de usuários aceitam `page` (padrão `1`), `limit` (padrão `20`, máximo `100`) e, para operadores e despachantes, filtro parcial `username`. Na edição (`PUT`) de operadores e despachantes, `password` é opcional.
+
+#### Criação do primeiro administrador (seed)
+
+Como não há rota de cadastro de administradores, o primeiro administrador é criado automaticamente na inicialização da API pelo módulo [`seedAdmin.ts`](src/infrastructure/database/seedAdmin.ts) (e também pode ser executado manualmente com `npm run seed`):
+
+1. Defina `ADMIN_USER_PASSWORD` no arquivo `.env`. O seed gera o hash `scrypt` automaticamente usando `createPasswordHash()` e nunca armazena nem retorna a senha em texto puro.
+2. As variáveis `ADMIN_USER_NAME`, `ADMIN_USER_EMAIL` e `ADMIN_USER_LOGIN` são opcionais e assumem, por padrão, `Administrator`, `admin@quimiport.local` e `admin`.
+3. O seed é idempotente: se já existir pelo menos um administrador no banco, nenhuma nova inserção é feita. Se não houver nenhum administrador e `ADMIN_USER_PASSWORD` não estiver definida, a inicialização falha com uma mensagem clara para evitar que a API suba sem acesso administrativo.
 
 Os valores de usuário, senha e nome do banco precisam ser os mesmos nas três primeiras variáveis e na URL.
 
@@ -173,7 +212,7 @@ npm test
 npx jest tests/domain/rules/chemical_cargo/cargoStatusRules.test.ts
 ```
 
-Os testes ficam em `tests/`, espelhando a estrutura de `src/`. A suíte tem 101 testes, que cobrem:
+Os testes ficam em `tests/`, espelhando a estrutura de `src/`. A suíte tem 177 testes, que cobrem:
 
 | Área | O que é verificado |
 | :-- | :-- |
@@ -186,6 +225,12 @@ Os testes ficam em `tests/`, espelhando a estrutura de `src/`. A suíte tem 101 
 | `cancelChemicalCargo` | Cancelamento nos status permitidos; recusa em `Canceled`, `Moving` e `Done` |
 | `deliverChemicalCargoDocumentation` | Registro da documentação entregue; 400 e 404 |
 | `getCargoStatusKey` | Conversão do nome do status do banco na chave usada pela regra |
+| `passwordHashing` e `accessToken` | Geração e verificação de hash `scrypt` com salt, assinatura `HMAC-SHA256`, adulteração e expiração do token |
+| `authenticate` e `authorize` | Validação de Bearer token (401) e controle de acesso por perfil (403) |
+| `authenticateUser` | Login válido com retorno do token, credenciais inválidas (401) e corpo inválido (400) |
+| `admin`, `operator` e `dispatcher` handlers | Criação com hash, listagem paginada e filtrada, edição com senha opcional, exclusão por perfil, conflito de unicidade (409) e ocultação da senha nas respostas |
+| `userUtils` | `hasProperties`, `getPagination`, `getUserId`, `getAccessTokenFromRequest` e `getUserWithoutPassword` |
+| `seedAdmin` | Criação idempotente do primeiro administrador com hash `scrypt`, variáveis customizadas e validação de senha/perfil ausentes |
 | `logger` | Cada método grava a linha de log com o tipo correto |
 
 Não há testes de integração com banco real. Os fluxos completos foram verificados manualmente contra o PostgreSQL do Docker.
@@ -248,36 +293,42 @@ Todas as rotas ficam sob `/v1`. As respostas de sucesso têm o formato `{ "data"
 | :-- | :-- |
 | `200` / `201` | Sucesso (`201` na criação) |
 | `400` | Corpo inválido, campo obrigatório ausente, id da rota inválido, produto inexistente ou inativo ao registrar carga, `status_id` inexistente |
-| `404` | Produto, carga ou documentação não encontrados |
-| `409` | Transição de status recusada pelas regras do fluxo |
+| `401` | Token ausente, inválido ou expirado (`Authentication required`) ou credenciais inválidas no login (`Invalid credentials`) |
+| `403` | Usuário autenticado sem permissão para a operação (`Insufficient permissions`) |
+| `404` | Usuário, produto, carga ou documentação não encontrados |
+| `409` | Transição de status recusada pelas regras do fluxo ou e-mail/username já cadastrado |
 | `500` | Erro inesperado |
 
 ### Exemplo de fluxo completo
 
 ```bash
+# 0. Autenticar como administrador ou operador e guardar o token
+TOKEN=$(curl -s -X POST http://localhost:3000/v1/auth -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"sua-senha-segura"}' | node -e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).data.access_token)")
+
 # 1. Cadastrar um produto (risk_class_id 8 = Corrosives, compatibility_group_id 2 = Acids)
-curl -X POST http://localhost:3000/v1/chemical -H "Content-Type: application/json" \
+curl -X POST http://localhost:3000/v1/chemical -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"name":"Nitric Acid","description":"Strong oxidizing acid","UN_number":"2031","risk_class_id":8,"compatibility_group_id":2,"status":true}'
 
 # 2. Registrar uma carga desse produto (status_id 1 = Registered)
-curl -X POST http://localhost:3000/v1/chemicalCargo -H "Content-Type: application/json" \
+curl -X POST http://localhost:3000/v1/chemicalCargo -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"cargo_code":"CARGO-100","chemical_id":1,"quantity":300,"measure_unity_id":2,"origin":"Santos","destination":"Cubatao","technical_manager_id":1,"required_documentation_id":1,"status_id":1,"entry_date":"2026-12-10"}'
 
 # 3. Enviar para análise (status_id 2 = Under Analyses)
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":2}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":2}'
 
 # 4. Ir para inspeção sem documentação: recusado com 409
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":3}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":3}'
 # {"error":"Invalid status transition - [\"Documentation not delivered\"]"}
 
 # 5. Registrar a documentação entregue e tentar de novo (status_id 3 = Under inspection)
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/documentation/1 -H "Content-Type: application/json" -d '{"documentation_id":1}'
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":3}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/documentation/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"documentation_id":1}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":3}'
 
 # 6. Liberar, movimentar e finalizar (status_id 6 = Moving, 7 = Done)
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/release/1
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":6}'
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":7}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/release/1 -H "Authorization: Bearer $TOKEN"
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":6}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":7}'
 ```
 
 Em um corpo vazio use `-d '{}'` (ou omita o corpo): as rotas `PATCH` de `block`, `release` e `cancel` não leem o corpo.
@@ -368,6 +419,25 @@ erDiagram
     technical_manager ||--o{ chemical_cargo : "responde por"
     required_documentation ||--o{ chemical_cargo : "exigida por"
     required_documentation |o--o{ chemical_cargo : "entregue em"
+    role ||--o{ user : "define perfil de"
+
+    role {
+        int id PK
+        varchar name UK
+        varchar description
+        timestamptz create_date
+    }
+    user {
+        int id PK
+        varchar name
+        varchar email UK
+        varchar login UK
+        varchar password_hash
+        int role_id FK
+        boolean active
+        timestamptz create_date
+        timestamptz update_date
+    }
 
     chemical {
         int id PK
@@ -410,9 +480,11 @@ erDiagram
 | `measure_unity` | Unidades de medida: Kilogram, Liter, Ton e Cubic meter |
 | `technical_manager` | Responsáveis técnicos |
 | `required_documentation` | Tipos de documentação: Safety data sheet (FISPQ), Transport license e Product analysis certificate |
+| `role` | Perfis de acesso: `ADMIN`, `OPERATOR` e `DISPATCHER` |
+| `user` | Usuários do sistema: nome, e-mail único, login único, hash `scrypt` da senha, perfil (`role_id`) e status `active` |
 | `logs` | Tabela reservada para logs; hoje os logs são gravados em arquivo (veja [Logs](#logs)) |
 
-As tabelas de apoio (`cargo_status`, `risk_class`, `compatibility_group`, `measure_unity`, `technical_manager` e `required_documentation`) são criadas já com dados iniciais pelo `migration.sql`. Os grupos de compatibilidade, as unidades, os responsáveis técnicos e as documentações são valores simulados para demonstração.
+As tabelas de apoio (`cargo_status`, `risk_class`, `compatibility_group`, `measure_unity`, `technical_manager`, `required_documentation` e `role`) são criadas já com dados iniciais pelo `migration.sql`. Os grupos de compatibilidade, as unidades, os responsáveis técnicos e as documentações são valores simulados para demonstração.
 
 ### Como os dados se relacionam
 
@@ -444,22 +516,27 @@ O workflow [`.github/workflows/build_database_and_api.yml`](.github/workflows/bu
 
 ## Decisões arquiteturais
 
-- **Camadas:** `domain` (entidades, interfaces de repositório e regras), `application` (handlers, um por caso de uso), `infrastructure` (Prisma, repositórios e logger) e `routes` (roteadores e middlewares). Os handlers dependem das interfaces do domínio, não do Prisma, o que permite testá-los com repositórios simulados.
+- **Camadas:** `domain` (entidades, interfaces de repositório e regras), `application` (handlers, um por caso de uso), `infrastructure` (Prisma, repositórios, autenticação, seed e logger) e `routes` (roteadores e middlewares). Os handlers dependem das interfaces do domínio, não do Prisma, o que permite testá-los com repositórios simulados.
 
   ```
   src/
     domain/            entidades, repositórios (interfaces), status e regras
     application/
-      handlers/        um arquivo por caso de uso (chemicals, chemical_cargo, chemical_cargo_status)
-    infrastructure/    Prisma, migration.sql, repositórios e logger
-    routes/            roteadores /v1 e middleware de log de rotas
-    utils/             createHandler, mensagens de erro, validação de propriedades
+      handlers/        um arquivo por caso de uso (chemicals, chemical_cargo, chemical_cargo_status, users)
+    infrastructure/    Prisma, migration.sql, seedAdmin, autenticação, repositórios e logger
+    routes/            roteadores /v1 e middlewares de autenticação, autorização e log de rotas
+    utils/             createHandler, mensagens de erro, validação de propriedades e paginação
   tests/               espelha a estrutura de src/
   ```
 
 - **Regra de transição como função pura:** `canMoveChemicalCargo(from, to, documentationDelivered)` não acessa HTTP nem banco. Ela devolve `{ canMove, cannotMoveReasons }`, e os handlers `update`, `block`, `release` e `cancel` usam a mesma função. A tabela de movimentos é tipada: se um status novo for adicionado ao enum sem atualizar a tabela, o compilador acusa.
-- **Status em tabela:** os status ficam na tabela `cargo_status` (e não em um enum do banco), e o código os identifica pelo nome, sem depender dos ids.
-- **Erros em JSON:** os handlers usam o `createHandler` e respondem sempre com `{ "error": ... }`, com um código HTTP específico para cada situação (400, 404, 409 e 500).
+- **Status e perfis em tabelas:** os status de carga (`cargo_status`) e os perfis de usuário (`role`) ficam em tabelas relacionais (e não em enums do banco), e o código os identifica pelo nome, sem depender dos ids.
+- **Autenticação nativa com `node:crypto`:** o hash de senhas (`scrypt` com salt aleatório de 16 bytes) e a assinatura dos tokens Bearer (`HMAC-SHA256`, validade de 8 horas) usam apenas o módulo nativo `node:crypto` e `timingSafeEqual` (comparação em tempo constante contra *timing attacks*), evitando dependências externas de criptografia.
+- **Rota unificada de login (`POST /v1/auth`):** um único endpoint autentica `ADMIN`, `OPERATOR` e `DISPATCHER`, identificando o perfil pelo cadastro no banco e embutindo `id` e `role` no token. Isso reduz duplicação de código e simplifica o fluxo de login no front-end.
+- **Autorização em duas camadas (middleware + escopo de perfil):** o middleware `authenticate` valida o Bearer token e grava o usuário em `response.locals.user`, e `authorize(...roles)` restringe cada rota aos perfis permitidos (`403` para perfis sem permissão). Nos endpoints de edição e exclusão de usuários, `UserRepository.readById(id, role)` também filtra pelo perfil da rota, impedindo que um operador altere ou exclua um administrador passando o id dele em `/v1/dispatchers/:id`.
+- **Seed do primeiro administrador em TypeScript (`seedAdmin.ts`):** em vez de um script shell no `/docker-entrypoint-initdb.d` do PostgreSQL, o seed roda em TypeScript na inicialização da API (e via `npm run seed`). Isso mantém `createPasswordHash()` como fonte única do formato de hash, elimina a necessidade de gerar hashes manualmente (evitando erros de interpolação do `$` no `.env` do Docker Compose), funciona mesmo com volumes de banco já existentes e permite cobertura por testes unitários.
+- **`healthcheck` no PostgreSQL do `docker-compose.yml`:** `depends_on` simples apenas espera o contêiner do banco iniciar, mas não garante que o PostgreSQL já terminou de rodar o `migration.sql` e está aceitando conexões. O `healthcheck` com `pg_isready` combinado com `condition: service_healthy` garante que a API só suba e execute o `seedAdmin()` quando o banco estiver realmente pronto, evitando erros de conexão na subida do Compose.
+- **Erros em JSON:** os handlers e middlewares respondem sempre com `{ "error": ... }`, usando códigos HTTP específicos para cada situação (400, 401, 403, 404, 409 e 500).
 - **Esquema por SQL:** o banco é criado pelo `migration.sql` montado no contêiner (`/docker-entrypoint-initdb.d`), o que permite subir só o banco em Docker e rodar a API na máquina com `npm run dev`.
 - **Empacotamento com `tsdown`:** gera um único arquivo ESM (`dist/index.mjs`), o que evita problemas de extensão `.js` nos imports.
 - **Documentação versionada:** a especificação OpenAPI é um arquivo do repositório, revisado nos pull requests como o restante do código.

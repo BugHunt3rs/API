@@ -3,9 +3,20 @@ info:
   title: QuimiPort API
   version: 1.0.0
   description: |
-    API de controle de cargas de produtos químicos.
+    API de controle de cargas de produtos químicos e gerenciamento de usuários.
 
     Respostas de sucesso: `{ "data": ... }`. Respostas de erro: `{ "error": "mensagem" }`.
+
+    ## Autenticação e autorização
+
+    Com exceção de `POST /v1/auth`, todas as rotas exigem o cabeçalho `Authorization: Bearer <access_token>`.
+    Requisições sem token válido retornam **401** (`Authentication required`) e perfis sem permissão retornam **403** (`Insufficient permissions`).
+
+    | Perfil | Permissões |
+    |---|---|
+    | `ADMIN` | Acesso completo (administradores, operadores, despachantes, produtos, cargas e status) |
+    | `OPERATOR` | Consulta e alteração de produtos, cargas e status; listagem de operadores; gestão de despachantes |
+    | `DISPATCHER` | Somente consulta (`GET`) de produtos, cargas, status e despachantes |
 
     ## Fluxo de status da carga
 
@@ -38,7 +49,11 @@ servers:
     description: Docker
   - url: http://localhost:5173
     description: Desenvolvimento local
+security:
+  - bearerAuth: []
 tags:
+  - name: Users
+    description: Autenticação e gerenciamento de administradores, operadores e despachantes
   - name: Chemical
     description: Produtos químicos
   - name: ChemicalCargo
@@ -46,11 +61,244 @@ tags:
   - name: ChemicalCargoStatus
     description: Status possíveis de uma carga
 paths:
+  /v1/auth:
+    post:
+      tags: [Users]
+      summary: Autentica um usuário (administrador, operador ou despachante)
+      description: Rota pública. Valida `username` e `password` e retorna um token Bearer válido por 8 horas.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AuthUser" }
+      responses:
+        "200":
+          description: Autenticação realizada com sucesso
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/InvalidCredentials" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/admins:
+    get:
+      tags: [Users]
+      summary: Lista os administradores
+      description: Acesso restrito a `ADMIN`. Aceita paginação via `page` e `limit`.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Lista de administradores
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserListResponse" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/admins/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [Users]
+      summary: Edita um administrador
+      description: Acesso restrito a `ADMIN`. Atualiza `name` e `email`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAdmin" }
+      responses:
+        "200":
+          description: Administrador atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+    delete:
+      tags: [Users]
+      summary: Exclui um administrador
+      description: Acesso restrito a `ADMIN`.
+      responses:
+        "200":
+          description: Administrador excluído
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/operators:
+    post:
+      tags: [Users]
+      summary: Cadastra um operador
+      description: Acesso restrito a `ADMIN`. A senha é armazenada com hash `scrypt` e nunca é retornada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewUser" }
+      responses:
+        "201":
+          description: Operador criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+    get:
+      tags: [Users]
+      summary: Lista os operadores
+      description: Acesso permitido para `ADMIN` e `OPERATOR`. Aceita paginação (`page`, `limit`) e filtro por `username`.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "200":
+          description: Lista de operadores
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserListResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/operators/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [Users]
+      summary: Edita um operador
+      description: Acesso restrito a `ADMIN`. Atualiza `name`, `email` e, opcionalmente, `password`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUser" }
+      responses:
+        "200":
+          description: Operador atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+    delete:
+      tags: [Users]
+      summary: Exclui um operador
+      description: Acesso restrito a `ADMIN`.
+      responses:
+        "200":
+          description: Operador excluído
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/dispatchers:
+    post:
+      tags: [Users]
+      summary: Cadastra um despachante
+      description: Acesso permitido para `ADMIN` e `OPERATOR`. A senha é armazenada com hash `scrypt` e nunca é retornada.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewUser" }
+      responses:
+        "201":
+          description: Despachante criado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+    get:
+      tags: [Users]
+      summary: Lista os despachantes
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`. Aceita paginação (`page`, `limit`) e filtro por `username`.
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "200":
+          description: Lista de despachantes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserListResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/dispatchers/{id}:
+    parameters:
+      - $ref: "#/components/parameters/Id"
+    put:
+      tags: [Users]
+      summary: Edita um despachante
+      description: Acesso permitido para `ADMIN` e `OPERATOR`. Atualiza `name`, `email` e, opcionalmente, `password`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateUser" }
+      responses:
+        "200":
+          description: Despachante atualizado
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+    delete:
+      tags: [Users]
+      summary: Exclui um despachante
+      description: Acesso permitido para `ADMIN` e `OPERATOR`.
+      responses:
+        "200":
+          description: Despachante excluído
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UserResponse" }
+        "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/Unexpected" }
   /v1/chemical:
     post:
       tags: [Chemical]
       summary: Cria um produto químico
       description: |
+        Acesso permitido para `ADMIN` e `OPERATOR`.
         Todos os campos são obrigatórios. `name` não pode ser vazio e `status` deve ser booleano.
         `risk_class_id` e `compatibility_group_id` devem existir (ids inexistentes retornam 500).
       requestBody:
@@ -65,10 +313,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
     get:
       tags: [Chemical]
       summary: Lista os produtos químicos
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
       responses:
         "200":
           description: Lista de produtos
@@ -80,6 +331,8 @@ paths:
                   data:
                     type: array
                     items: { $ref: "#/components/schemas/Chemical" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
   /v1/chemical/{id}:
     parameters:
@@ -87,6 +340,7 @@ paths:
     get:
       tags: [Chemical]
       summary: Busca um produto pelo id
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
       responses:
         "200":
           description: Produto encontrado
@@ -94,12 +348,14 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Unexpected" }
     patch:
       tags: [Chemical]
       summary: Atualiza campos de um produto
-      description: Todos os campos são opcionais; só os enviados são alterados.
+      description: Acesso permitido para `ADMIN` e `OPERATOR`. Todos os campos são opcionais; só os enviados são alterados.
       requestBody:
         required: true
         content:
@@ -112,11 +368,14 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Unexpected" }
     delete:
       tags: [Chemical]
       summary: Remove um produto
+      description: Acesso permitido para `ADMIN` e `OPERATOR`.
       responses:
         "200":
           description: Produto removido
@@ -124,6 +383,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Unexpected" }
   /v1/chemical/deactivate/{id}:
@@ -132,7 +393,7 @@ paths:
     patch:
       tags: [Chemical]
       summary: Inativa um produto
-      description: Um produto inativo não pode receber novas cargas.
+      description: Acesso permitido para `ADMIN` e `OPERATOR`. Um produto inativo não pode receber novas cargas.
       responses:
         "200":
           description: Produto inativado
@@ -140,6 +401,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Unexpected" }
   /v1/chemicalCargo:
@@ -147,6 +410,7 @@ paths:
       tags: [ChemicalCargo]
       summary: Registra uma carga
       description: |
+        Acesso permitido para `ADMIN` e `OPERATOR`.
         Retorna 400 se algum campo obrigatório faltar, se `quantity` for menor ou igual a zero,
         ou se o produto não existir ou estiver inativo. A carga nasce com o status **Registered**.
       requestBody:
@@ -161,10 +425,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
     get:
       tags: [ChemicalCargo]
       summary: Lista as cargas
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
       responses:
         "200":
           description: Lista de cargas
@@ -176,6 +443,8 @@ paths:
                   data:
                     type: array
                     items: { $ref: "#/components/schemas/ChemicalCargo" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
   /v1/chemicalCargo/{id}:
     parameters:
@@ -183,6 +452,7 @@ paths:
     get:
       tags: [ChemicalCargo]
       summary: Busca uma carga pelo id
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
       responses:
         "200":
           description: Carga encontrada
@@ -190,12 +460,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Unexpected" }
     patch:
       tags: [ChemicalCargo]
       summary: Altera o status da carga
       description: |
+        Acesso permitido para `ADMIN` e `OPERATOR`.
         Aplica as regras do fluxo de status (ver a descrição geral da API).
         Transição recusada retorna 409; `status_id` inexistente retorna 400.
       requestBody:
@@ -217,6 +490,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/InvalidTransition" }
         "500": { $ref: "#/components/responses/Unexpected" }
@@ -226,7 +501,7 @@ paths:
     patch:
       tags: [ChemicalCargo]
       summary: Bloqueia a carga
-      description: Só é permitido a partir de **Under inspection**.
+      description: Acesso permitido para `ADMIN` e `OPERATOR`. Só é permitido a partir de **Under inspection**.
       responses:
         "200":
           description: Carga bloqueada
@@ -234,6 +509,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/InvalidTransition" }
         "500": { $ref: "#/components/responses/Unexpected" }
@@ -244,6 +521,7 @@ paths:
       tags: [ChemicalCargo]
       summary: Libera a carga
       description: |
+        Acesso permitido para `ADMIN` e `OPERATOR`.
         Só é permitido a partir de **Under inspection** e com a documentação entregue.
         Sem documentação: 409 `Invalid status transition - ["Documentation not delivered"]`.
       responses:
@@ -253,6 +531,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/InvalidTransition" }
         "500": { $ref: "#/components/responses/Unexpected" }
@@ -262,7 +542,7 @@ paths:
     patch:
       tags: [ChemicalCargo]
       summary: Cancela a carga
-      description: Permitido em Registered, Under Analyses, Under inspection, Released e Blocked. Cancelada é um estado final.
+      description: Acesso permitido para `ADMIN` e `OPERATOR`. Permitido em Registered, Under Analyses, Under inspection, Released e Blocked. Cancelada é um estado final.
       responses:
         "200":
           description: Carga cancelada
@@ -270,6 +550,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/InvalidTransition" }
         "500": { $ref: "#/components/responses/Unexpected" }
@@ -280,6 +562,7 @@ paths:
       tags: [ChemicalCargo]
       summary: Registra a entrega da documentação
       description: |
+        Acesso permitido para `ADMIN` e `OPERATOR`.
         Associa à carga o id de uma documentação existente (`delivered_documentation_id`).
         Libera as transições Under Analyses → Under inspection e Under inspection → Released.
       requestBody:
@@ -300,12 +583,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
         "500": { $ref: "#/components/responses/Unexpected" }
   /v1/chemicalCargoStatus:
     post:
       tags: [ChemicalCargoStatus]
       summary: Cria um status de carga
+      description: Acesso permitido para `ADMIN` e `OPERATOR`.
       requestBody:
         required: true
         content:
@@ -322,10 +608,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoStatusResponse" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
     get:
       tags: [ChemicalCargoStatus]
       summary: Lista os status de carga
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
       responses:
         "200":
           description: Lista de status
@@ -337,6 +626,8 @@ paths:
                   data:
                     type: array
                     items: { $ref: "#/components/schemas/ChemicalCargoStatus" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
   /v1/chemicalCargoStatus/{id}:
     parameters:
@@ -344,6 +635,7 @@ paths:
     get:
       tags: [ChemicalCargoStatus]
       summary: Busca um status pelo id
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
       responses:
         "200":
           description: Status encontrado
@@ -351,10 +643,13 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoStatusResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
     delete:
       tags: [ChemicalCargoStatus]
       summary: Remove um status
+      description: Acesso permitido para `ADMIN` e `OPERATOR`.
       responses:
         "200":
           description: Status removido
@@ -362,8 +657,15 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoStatusResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   parameters:
     Id:
       name: id
@@ -371,6 +673,27 @@ components:
       required: true
       schema: { type: integer }
       example: 1
+    Page:
+      name: page
+      in: query
+      required: false
+      description: Número da página (padrão 1)
+      schema: { type: integer, minimum: 1, default: 1 }
+      example: 1
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Limite de itens por página (1 a 100, padrão 20)
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      example: 20
+    Username:
+      name: username
+      in: query
+      required: false
+      description: Filtro parcial (case-insensitive) pelo login do usuário
+      schema: { type: string }
+      example: operator
   responses:
     BadRequest:
       description: Corpo da requisição inválido ou campo obrigatório ausente
@@ -379,17 +702,41 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: Bad Request }
     InvalidId:
-      description: Id da rota inválido (não é um inteiro)
+      description: Id da rota inválido (não é um inteiro positivo)
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: Invalid ID }
+    Unauthorized:
+      description: Token ausente, inválido ou expirado
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Authentication required }
+    InvalidCredentials:
+      description: Usuário ou senha inválidos
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Invalid credentials }
+    Forbidden:
+      description: Perfil do usuário não tem permissão para esta operação
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Insufficient permissions }
     NotFound:
       description: Registro não encontrado
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: Not Found }
+    Conflict:
+      description: E-mail ou username já cadastrado
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example: { error: Email or username already in use }
     InvalidTransition:
       description: Transição de status recusada pelas regras do fluxo
       content:
@@ -415,6 +762,63 @@ components:
           schema: { $ref: "#/components/schemas/Error" }
           example: { error: Unexpected Error }
   schemas:
+    AuthUser:
+      type: object
+      required: [username, password]
+      properties:
+        username: { type: string, example: operator01 }
+        password: { type: string, format: password, example: "secret" }
+    AuthResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          properties:
+            access_token: { type: string, example: "eyJhbGdvcml0aG0iOiJIUzI1NiIsInR5cGUiOiJKV1QifQ..." }
+    NewUser:
+      type: object
+      required: [name, email, username, password]
+      properties:
+        name: { type: string, example: "João da Silva" }
+        email: { type: string, format: email, example: joao@example.com }
+        username: { type: string, example: operator01 }
+        password: { type: string, format: password, example: "secret" }
+    UpdateAdmin:
+      type: object
+      required: [name, email]
+      properties:
+        name: { type: string, example: "Administrador Principal" }
+        email: { type: string, format: email, example: admin@quimiport.local }
+    UpdateUser:
+      type: object
+      required: [name, email]
+      properties:
+        name: { type: string, example: "João da Silva" }
+        email: { type: string, format: email, example: joao@example.com }
+        password:
+          type: string
+          format: password
+          description: Nova senha de acesso (opcional)
+    User:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: "João da Silva" }
+        email: { type: string, format: email, example: joao@example.com }
+        login: { type: string, example: operator01 }
+        active: { type: boolean, example: true }
+        create_date: { type: string, format: date-time }
+        update_date: { type: string, format: date-time }
+    UserResponse:
+      type: object
+      properties:
+        data: { $ref: "#/components/schemas/User" }
+    UserListResponse:
+      type: object
+      properties:
+        data:
+          type: array
+          items: { $ref: "#/components/schemas/User" }
     Error:
       type: object
       properties:

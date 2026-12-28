@@ -35,6 +35,10 @@ What the API does:
 - Registers cargos linked to an **active** product, with quantity, origin, destination, technical manager and required documentation.
 - Moves a cargo between statuses (`Registered`, `Under Analyses`, `Under inspection`, `Released`, `Blocked`, `Moving`, `Done` and `Canceled`), refusing any transition outside the allowed flow.
 - Requires the documentation to be delivered before a cargo goes to inspection and before it is released.
+- Manages users across three roles (`ADMIN`, `OPERATOR` and `DISPATCHER`), storing passwords as salted `scrypt` hashes and never returning them in API responses.
+- Authenticates users through a unified route (`POST /v1/auth`) that returns an `HMAC-SHA256` Bearer token valid for 8 hours.
+- Protects every API route (except `POST /v1/auth`) with authentication and role-based authorization, returning `401` when unauthenticated and `403` when the role lacks permission.
+- Seeds the first administrator automatically on API startup via a TypeScript seed (`seedAdmin.ts`), also runnable with `npm run seed`.
 - Logs creations, updates and errors, and shows incoming requests in the console.
 
 ## Problem it solves
@@ -146,6 +150,11 @@ They all live in the `.env` file (which is not committed). `.env.example` is the
 | `DATABASE_PASSWORD` | Database password | `quimiport` |
 | `DATABASE_URL` | Connection URL used by the API | see below |
 | `PORT` | Port the API listens on | `3000` |
+| `ADMIN_USER_PASSWORD` | First administrator's password (hashed with `scrypt` automatically during seeding); required on first creation | `your-strong-password` |
+| `ADMIN_USER_NAME` | First administrator's name | `Administrator` (default) |
+| `ADMIN_USER_EMAIL` | First administrator's email | `admin@quimiport.local` (default) |
+| `ADMIN_USER_LOGIN` | First administrator's username | `admin` (default) |
+| `JWT_SECRET` | Secret key used to sign access tokens | a long random secret |
 
 `DATABASE_URL` changes depending on where the API runs:
 
@@ -156,6 +165,36 @@ DATABASE_URL="postgresql://quimiport:quimiport@localhost:5432/quimiport?schema=p
 # API inside Docker Compose (the host is the service name)
 DATABASE_URL="postgresql://quimiport:quimiport@database:5432/quimiport?schema=public"
 ```
+
+### Users and authentication
+
+The user roles are `ADMIN`, `OPERATOR` and `DISPATCHER`. Authentication uses a single public route:
+
+| Method | Route | Access |
+| :-- | :-- | :-- |
+| `POST` | `/v1/auth` | Public |
+
+Send `{ "username": "...", "password": "..." }` to receive `{ "data": { "access_token": "..." } }`. The token expires after 8 hours and must be sent on protected routes in the `Authorization: Bearer <access_token>` header.
+
+| Resource | Routes | Allowed roles |
+| :-- | :-- | :-- |
+| Administrators | `GET /v1/admins`, `PUT /v1/admins/:id`, `DELETE /v1/admins/:id` | `ADMIN` |
+| Operators | `POST /v1/operators`, `PUT /v1/operators/:id`, `DELETE /v1/operators/:id` | `ADMIN` |
+| Operators (read) | `GET /v1/operators` | `ADMIN`, `OPERATOR` |
+| Dispatchers | `POST /v1/dispatchers`, `PUT /v1/dispatchers/:id`, `DELETE /v1/dispatchers/:id` | `ADMIN`, `OPERATOR` |
+| Dispatchers (read) | `GET /v1/dispatchers` | `ADMIN`, `OPERATOR`, `DISPATCHER` |
+| Chemicals, cargos and statuses (`GET`) | `GET /v1/chemical*`, `GET /v1/chemicalCargo*`, `GET /v1/chemicalCargoStatus*` | `ADMIN`, `OPERATOR`, `DISPATCHER` |
+| Chemicals, cargos and statuses (write) | `POST`, `PATCH`, `DELETE` on `/v1/chemical*`, `/v1/chemicalCargo*`, `/v1/chemicalCargoStatus*` | `ADMIN`, `OPERATOR` |
+
+User listings accept `page` (default `1`), `limit` (default `20`, max `100`) and, for operators and dispatchers, a partial `username` filter. When editing (`PUT`) operators and dispatchers, `password` is optional.
+
+#### Creating the first administrator (seed)
+
+Since there is no route to register administrators, the first administrator is created automatically on API startup by [`seedAdmin.ts`](../src/infrastructure/database/seedAdmin.ts) (and can also be executed manually via `npm run seed`):
+
+1. Set `ADMIN_USER_PASSWORD` in `.env`. The seed hashes the password automatically with `createPasswordHash()` and never stores or returns it in plain text.
+2. `ADMIN_USER_NAME`, `ADMIN_USER_EMAIL` and `ADMIN_USER_LOGIN` are optional and default to `Administrator`, `admin@quimiport.local` and `admin`.
+3. The seed is idempotent: if at least one administrator already exists in the database, nothing is inserted. If no administrator exists and `ADMIN_USER_PASSWORD` is missing, startup fails with a clear error so the API never runs without an initial administrator.
 
 The user, password and database name must be the same in the first three variables and in the URL.
 
@@ -173,7 +212,7 @@ npm test
 npx jest tests/domain/rules/chemical_cargo/cargoStatusRules.test.ts
 ```
 
-Tests live in `tests/`, mirroring the structure of `src/`. The suite has 101 tests covering:
+Tests live in `tests/`, mirroring the structure of `src/`. The suite has 177 tests covering:
 
 | Area | What is checked |
 | :-- | :-- |
@@ -186,6 +225,13 @@ Tests live in `tests/`, mirroring the structure of `src/`. The suite has 101 tes
 | `cancelChemicalCargo` | Cancellation from the allowed statuses; refusal from `Canceled`, `Moving` and `Done` |
 | `deliverChemicalCargoDocumentation` | Recording the delivered documentation; 400 and 404 |
 | `getCargoStatusKey` | Converting the database status name into the key used by the rule |
+| `passwordHashing` & `accessToken` | Salted `scrypt` hashing/verification, `HMAC-SHA256` signing, tampering and expiration |
+| `authenticate` & `authorize` | Bearer token verification (401) and role-based access control (403) |
+| `authenticateUser` | Valid login returning a token, invalid credentials (401) and invalid payloads (400) |
+| `admin`, `operator` & `dispatcher` handlers | Creation with hashed passwords, pagination and filtering, editing with optional password, role-scoped deletion, unique conflicts (409) and hiding passwords |
+| `userUtils` | `hasProperties`, `getPagination`, `getUserId`, `getAccessTokenFromRequest` and `getUserWithoutPassword` |
+| `seedAdmin` | Idempotent creation of the first administrator with `scrypt` hashing, custom env vars and missing password/role checks |
+| `logger` | Each method writes the log line with the correct type |
 
 There are no integration tests against a real database. The complete flows were verified manually against the PostgreSQL running in Docker.
 
@@ -247,36 +293,42 @@ All routes are under `/v1`. Success responses have the shape `{ "data": ... }` a
 | :-- | :-- |
 | `200` / `201` | Success (`201` on creation) |
 | `400` | Invalid body, missing required field, invalid route id, unknown or inactive product when registering a cargo, unknown `status_id` |
-| `404` | Product, cargo or documentation not found |
-| `409` | Status transition refused by the flow rules |
+| `401` | Missing, invalid or expired token (`Authentication required`) or invalid login credentials (`Invalid credentials`) |
+| `403` | Authenticated user lacks permission for the operation (`Insufficient permissions`) |
+| `404` | User, product, cargo or documentation not found |
+| `409` | Status transition refused by the flow rules or email/username already in use |
 | `500` | Unexpected error |
 
 ### Complete flow example
 
 ```bash
+# 0. Authenticate as an administrator or operator and store the token
+TOKEN=$(curl -s -X POST http://localhost:3000/v1/auth -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"your-strong-password"}' | node -e "console.log(JSON.parse(require('fs').readFileSync(0,'utf8')).data.access_token)")
+
 # 1. Create a product (risk_class_id 8 = Corrosives, compatibility_group_id 2 = Acids)
-curl -X POST http://localhost:3000/v1/chemical -H "Content-Type: application/json" \
+curl -X POST http://localhost:3000/v1/chemical -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"name":"Nitric Acid","description":"Strong oxidizing acid","UN_number":"2031","risk_class_id":8,"compatibility_group_id":2,"status":true}'
 
 # 2. Register a cargo of that product (status_id 1 = Registered)
-curl -X POST http://localhost:3000/v1/chemicalCargo -H "Content-Type: application/json" \
+curl -X POST http://localhost:3000/v1/chemicalCargo -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" \
   -d '{"cargo_code":"CARGO-100","chemical_id":1,"quantity":300,"measure_unity_id":2,"origin":"Santos","destination":"Cubatao","technical_manager_id":1,"required_documentation_id":1,"status_id":1,"entry_date":"2026-12-10"}'
 
 # 3. Send it to analysis (status_id 2 = Under Analyses)
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":2}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":2}'
 
 # 4. Go to inspection without documentation: refused with 409
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":3}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":3}'
 # {"error":"Invalid status transition - [\"Documentation not delivered\"]"}
 
 # 5. Record the delivered documentation and try again (status_id 3 = Under inspection)
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/documentation/1 -H "Content-Type: application/json" -d '{"documentation_id":1}'
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":3}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/documentation/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"documentation_id":1}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":3}'
 
 # 6. Release, move and finish (status_id 6 = Moving, 7 = Done)
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/release/1
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":6}'
-curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -d '{"status_id":7}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/release/1 -H "Authorization: Bearer $TOKEN"
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":6}'
+curl -X PATCH http://localhost:3000/v1/chemicalCargo/1 -H "Content-Type: application/json" -H "Authorization: Bearer $TOKEN" -d '{"status_id":7}'
 ```
 
 For an empty body use `-d '{}'` (or omit the body): the `block`, `release` and `cancel` `PATCH` routes do not read the body.
@@ -367,6 +419,25 @@ erDiagram
     technical_manager ||--o{ chemical_cargo : "is responsible for"
     required_documentation ||--o{ chemical_cargo : "required by"
     required_documentation |o--o{ chemical_cargo : "delivered in"
+    role ||--o{ user : "assigns role to"
+
+    role {
+        int id PK
+        varchar name UK
+        varchar description
+        timestamptz create_date
+    }
+    user {
+        int id PK
+        varchar name
+        varchar email UK
+        varchar login UK
+        varchar password_hash
+        int role_id FK
+        boolean active
+        timestamptz create_date
+        timestamptz update_date
+    }
 
     chemical {
         int id PK
@@ -409,10 +480,11 @@ erDiagram
 | `measure_unity` | Units of measure: Kilogram, Liter, Ton and Cubic meter |
 | `technical_manager` | Technical managers |
 | `required_documentation` | Documentation types: Safety data sheet (FISPQ), Transport license and Product analysis certificate |
+| `role` | Access roles: `ADMIN`, `OPERATOR` and `DISPATCHER` |
+| `user` | System users: name, unique email, unique login, `scrypt` password hash, role (`role_id`) and `active` flag |
 | `logs` | Table reserved for logs; today logs are written to files (see [Logs](#logs)) |
-| `logger` | Each method writes the log line with the correct type |
 
-The lookup tables (`cargo_status`, `risk_class`, `compatibility_group`, `measure_unity`, `technical_manager` and `required_documentation`) are created with initial data by `migration.sql`. The compatibility groups, units, technical managers and documentation types are simulated values for demonstration.
+The lookup tables (`cargo_status`, `risk_class`, `compatibility_group`, `measure_unity`, `technical_manager`, `required_documentation` and `role`) are created with initial data by `migration.sql`. The compatibility groups, units, technical managers and documentation types are simulated values for demonstration.
 
 ### How the data relates
 
@@ -444,22 +516,27 @@ The workflow [`.github/workflows/build_database_and_api.yml`](../.github/workflo
 
 ## Architectural decisions
 
-- **Layers:** `domain` (entities, repository interfaces and rules), `application` (handlers, one per use case), `infrastructure` (Prisma, repositories and logger) and `routes` (routers and middlewares). Handlers depend on the domain interfaces, not on Prisma, which makes them testable with mocked repositories.
+- **Layers:** `domain` (entities, repository interfaces and rules), `application` (handlers, one per use case), `infrastructure` (Prisma, repositories, authentication, seed and logger) and `routes` (routers and middlewares). Handlers depend on the domain interfaces, not on Prisma, which makes them testable with mocked repositories.
 
   ```
   src/
     domain/            entities, repositories (interfaces), status and rules
     application/
-      handlers/        one file per use case (chemicals, chemical_cargo, chemical_cargo_status)
-    infrastructure/    Prisma, migration.sql, repositories and logger
-    routes/            /v1 routers and the route logging middleware
-    utils/             createHandler, error messages, property validation
+      handlers/        one file per use case (chemicals, chemical_cargo, chemical_cargo_status, users)
+    infrastructure/    Prisma, migration.sql, seedAdmin, authentication, repositories and logger
+    routes/            /v1 routers and authentication, authorization and route logging middlewares
+    utils/             createHandler, error messages, property validation and pagination
   tests/               mirrors the structure of src/
   ```
 
 - **Transition rule as a pure function:** `canMoveChemicalCargo(from, to, documentationDelivered)` touches neither HTTP nor the database. It returns `{ canMove, cannotMoveReasons }`, and the `update`, `block`, `release` and `cancel` handlers use the same function. The movement table is typed: if a new status is added to the enum without updating the table, the compiler complains.
-- **Statuses in a table:** statuses live in the `cargo_status` table (not in a database enum), and the code identifies them by name, without depending on ids.
-- **JSON errors:** handlers use `createHandler` and always respond with `{ "error": ... }`, with a specific HTTP code for each situation (400, 404, 409 and 500).
+- **Statuses and roles in tables:** cargo statuses (`cargo_status`) and user roles (`role`) live in relational tables (not database enums), and the code identifies them by name without depending on numeric ids.
+- **Native authentication with `node:crypto`:** password hashing (`scrypt` with a random 16-byte salt) and Bearer token signing (`HMAC-SHA256`, 8-hour expiration) rely solely on Node's built-in `node:crypto` module and `timingSafeEqual` (constant-time comparison to guard against timing attacks), avoiding extra crypto dependencies.
+- **Unified login route (`POST /v1/auth`):** a single endpoint authenticates `ADMIN`, `OPERATOR` and `DISPATCHER`, resolving the user's role from the database and embedding `id` and `role` in the token. This avoids duplicated login handlers and simplifies front-end integration.
+- **Two-layer authorization (middleware + role-scoped lookups):** `authenticate` validates the Bearer token and stores the user on `response.locals.user`, while `authorize(...roles)` restricts each route to its allowed roles (`403` otherwise). On user update and delete endpoints, `UserRepository.readById(id, role)` also scopes lookups to the route's role, preventing an operator from editing or deleting an admin by passing the admin's id to `/v1/dispatchers/:id`.
+- **TypeScript admin seed (`seedAdmin.ts`):** instead of a shell script in PostgreSQL's `/docker-entrypoint-initdb.d`, seeding runs in TypeScript on API startup (and via `npm run seed`). This keeps `createPasswordHash()` as the single source of truth for the hash format, avoids manual hash generation (and Docker Compose `.env` `$` interpolation pitfalls), works even on existing database volumes and is covered by unit tests.
+- **PostgreSQL `healthcheck` in `docker-compose.yml`:** a plain `depends_on` only waits for the database container to start, not for PostgreSQL to finish running `migration.sql` and accept connections. Combining `pg_isready` with `condition: service_healthy` ensures the API only starts and runs `seedAdmin()` once PostgreSQL is truly ready, preventing startup connection errors in Compose.
+- **JSON errors:** handlers and middlewares always respond with `{ "error": ... }`, using specific HTTP codes for each case (400, 401, 403, 404, 409 and 500).
 - **Schema in SQL:** the database is created by `migration.sql`, mounted in the container (`/docker-entrypoint-initdb.d`), which allows starting only the database in Docker and running the API on the host with `npm run dev`.
 - **Bundling with `tsdown`:** produces a single ESM file (`dist/index.mjs`), avoiding `.js` extension problems in imports.
 - **Versioned documentation:** the OpenAPI specification is a repository file, reviewed in pull requests like the rest of the code.
