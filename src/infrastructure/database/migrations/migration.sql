@@ -181,3 +181,35 @@ VALUES
 ('ADMIN', 'Administrador'),
 ('OPERATOR', 'Operador'),
 ('DISPATCHER', 'Despachante');
+
+INSERT INTO chemical (name, description, "UN_number", risk_class_id, compatibility_group_id, status)
+VALUES
+('Ácido Sulfúrico (Exemplo)', '[Exemplo] Ácido mineral corrosivo usado em processos industriais', '1830', 8, 2, TRUE),
+('Etanol Anidro (Exemplo)', '[Exemplo] Líquido inflamável transportado a granel', '1170', 3, 1, TRUE),
+('Hidróxido de Sódio (Exemplo)', '[Exemplo] Solução alcalina cáustica de uso industrial', '1824', 8, 3, TRUE),
+('Peróxido de Hidrogênio (Exemplo)', '[Exemplo] Agente oxidante concentrado em tanques isotérmicos', '2015', 5, 4, TRUE),
+('Cloro Líquido (Exemplo - Inativo)', '[Exemplo] Produto inativo para demonstrar bloqueio de novas cargas', '1017', 2, 5, FALSE);
+
+INSERT INTO chemical_cargo (
+  cargo_code,
+  chemical_id,
+  quantity,
+  measure_unity_id,
+  origin,
+  destination,
+  technical_manager_id,
+  required_documentation_id,
+  delivered_documentation_id,
+  status_id,
+  entry_date
+)
+VALUES
+('CARGO-EX-001', 1, 500, 2, 'Santos', 'Cubatão', 1, 1, NULL, 1, '2026-12-20'),
+('CARGO-EX-002', 2, 1200, 2, 'Santos', 'Campinas', 2, 2, NULL, 2, '2026-12-21'),
+('CARGO-EX-003', 3, 15, 3, 'Guarujá', 'São Bernardo do Campo', 3, 1, NULL, 3, '2026-12-22'),
+('CARGO-EX-004', 4, 800, 1, 'Santos', 'Paulínia', 1, 3, 3, 3, '2026-12-23'),
+('CARGO-EX-005', 2, 20, 4, 'Santos', 'Jundiaí', 2, 2, 2, 4, '2026-12-24'),
+('CARGO-EX-006', 1, 300, 1, 'Cubatão', 'Santos', 3, 1, 1, 5, '2026-12-25'),
+('CARGO-EX-007', 3, 950, 2, 'Santos', 'Sorocaba', 1, 1, 1, 6, '2026-12-26'),
+('CARGO-EX-008', 4, 10, 3, 'Santos', 'Guarulhos', 2, 3, 3, 7, '2026-12-27'),
+('CARGO-EX-009', 1, 120, 1, 'Santos', 'São Vicente', 3, 1, NULL, 8, '2026-12-28');
