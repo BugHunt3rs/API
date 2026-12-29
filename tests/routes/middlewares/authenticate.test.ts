@@ -1,3 +1,4 @@
+import { USERS } from "@/domain/entities/User";
 import { createAccessToken } from "@/infrastructure/authentication/accessToken";
 import { authenticate, authorize } from "@/routes/middlewares/authenticate";
 import ERROR_MESSAGES from "@/utils/errorsMessages";
@@ -52,8 +53,8 @@ describe("authenticate and authorize middlewares", () => {
 
   describe("authorize", () => {
     it("calls next when the authenticated user has an allowed role", () => {
-      const middleware = authorize("ADMIN", "OPERATOR");
-      const response = mockResponse({ user: { id: 2, role: "OPERATOR" } });
+      const middleware = authorize([USERS.ADMIN, USERS.OPERATOR]);
+      const response = mockResponse({ user: { id: 2, role: USERS.OPERATOR } });
       const next = mockNext();
 
       middleware(mockRequest(), response, next);
@@ -62,8 +63,8 @@ describe("authenticate and authorize middlewares", () => {
     });
 
     it("returns 403 when the user role is not allowed", () => {
-      const middleware = authorize("ADMIN", "OPERATOR");
-      const response = mockResponse({ user: { id: 4, role: "DISPATCHER" } });
+      const middleware = authorize([USERS.ADMIN, USERS.OPERATOR]);
+      const response = mockResponse({ user: { id: 4, role: USERS.DISPATCHER } });
       const next = mockNext();
 
       middleware(mockRequest(), response, next);
@@ -76,8 +77,22 @@ describe("authenticate and authorize middlewares", () => {
     });
 
     it("returns 403 when response.locals.user is missing", () => {
-      const middleware = authorize("ADMIN");
+      const middleware = authorize([USERS.ADMIN]);
       const response = mockResponse();
+      const next = mockNext();
+
+      middleware(mockRequest(), response, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(response.status).toHaveBeenCalledWith(403);
+      expect(response.json).toHaveBeenCalledWith({
+        error: ERROR_MESSAGES.INSUFFICIENT_PERMISSIONS,
+      });
+    });
+
+    it("returns 403 when allowedRoles is empty", () => {
+      const middleware = authorize([]);
+      const response = mockResponse({ user: { id: 1, role: USERS.ADMIN } });
       const next = mockNext();
 
       middleware(mockRequest(), response, next);
