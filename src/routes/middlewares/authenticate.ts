@@ -17,13 +17,17 @@ export const authenticate = createMiddleware(({ request, response, next }) => {
   next();
 });
 
-export function authorize(...allowedRoles: UserRole[]) {
-  return createMiddleware(({ response, next }) => {
-    if (!response.locals.user || !allowedRoles.includes(response.locals.user.role)) {
-      response.status(403).json({ error: ERROR_MESSAGES.INSUFFICIENT_PERMISSIONS });
+export const authorize = (allowedRoles: readonly UserRole[]) =>
+  createMiddleware(({ response, next }) => {
+    if (
+      !response.locals.user ||
+      !allowedRoles.includes(response.locals.user.role)
+    ) {
+      response
+        .status(403)
+        .json({ error: ERROR_MESSAGES.INSUFFICIENT_PERMISSIONS });
       return;
     }
 
     next();
   });
-}

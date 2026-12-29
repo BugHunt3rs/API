@@ -1,4 +1,10 @@
-export type UserRole = "ADMIN" | "OPERATOR" | "DISPATCHER";
+export const USERS = {
+  ADMIN: "ADMIN",
+  OPERATOR: "OPERATOR",
+  DISPATCHER: "DISPATCHER",
+} as const;
+
+export type UserRole = (typeof USERS)[keyof typeof USERS];
 
 export type User = {
   id: number;
