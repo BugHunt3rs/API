@@ -487,6 +487,8 @@ erDiagram
 
 The lookup tables (`cargo_status`, `risk_class`, `compatibility_group`, `measure_unity`, `technical_manager`, `required_documentation` and `role`) are created with initial data by `migration.sql`. The compatibility groups, units, technical managers and documentation types are simulated values for demonstration.
 
+`migration.sql` also inserts **5 example chemical products** (marked with `(Exemplo)` in the name and `[Exemplo]` in the description, including one inactive product) and **9 example chemical cargos** (`CARGO-EX-001` to `CARGO-EX-009`), covering all 8 possible statuses for out-of-the-box demonstration.
+
 ### How the data relates
 
 - **Product and cargo:** every cargo has a required foreign key to its product (`chemical_cargo.chemical_id`). A product can have many cargos.

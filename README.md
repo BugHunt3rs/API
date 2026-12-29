@@ -501,6 +501,8 @@ erDiagram
 
 As tabelas de apoio (`cargo_status`, `risk_class`, `compatibility_group`, `measure_unity`, `technical_manager`, `required_documentation` e `role`) são criadas já com dados iniciais pelo `migration.sql`. Os grupos de compatibilidade, as unidades, os responsáveis técnicos e as documentações são valores simulados para demonstração.
 
+O `migration.sql` também insere **5 produtos químicos de exemplo** (identificados com `(Exemplo)` no nome e `[Exemplo]` na descrição, incluindo um produto inativo) e **9 cargas químicas de exemplo** (`CARGO-EX-001` a `CARGO-EX-009`), cobrindo todos os 8 status possíveis para facilitar a exploração e a demonstração imediata da aplicação.
+
 ### Como os dados se relacionam
 
 - **Produto e carga:** cada carga tem uma chave estrangeira obrigatória para o produto (`chemical_cargo.chemical_id`). Um produto pode ter várias cargas.
