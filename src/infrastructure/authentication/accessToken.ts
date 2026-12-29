@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import { USERS, type UserRole } from "@/domain/entities/User";
 
 const ACCESS_TOKEN_DURATION_IN_SECONDS = 60 * 60 * 8;
+const VALID_USER_ROLES: readonly string[] = Object.values(USERS);
 
 function getAuthenticationSecret(): string {
   const secret = process.env["JWT_SECRET"];
@@ -14,11 +15,7 @@ function getAuthenticationSecret(): string {
 }
 
 function isUserRole(role: unknown): role is UserRole {
-  return (
-    role === USERS.ADMIN ||
-    role === USERS.OPERATOR ||
-    role === USERS.DISPATCHER
-  );
+  return typeof role === "string" && VALID_USER_ROLES.includes(role);
 }
 
 export function createAccessToken(id: number, role: UserRole): string {

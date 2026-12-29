@@ -1,3 +1,4 @@
+import { USERS } from "@/domain/entities/User";
 import UserRepository from "@/infrastructure/database/repositories/user/UserRepository";
 import logger from "@/infrastructure/logger/logger";
 import createHandler from "@/utils/createHandler";
@@ -14,7 +15,7 @@ const deleteOperator = createHandler(async ({ request, response }) => {
   }
 
   try {
-    const operator = await UserRepository.readById(id, "OPERATOR");
+    const operator = await UserRepository.readById(id, USERS.OPERATOR);
     if (!operator) {
       logger.error(request, ERROR_MESSAGES.NOT_FOUND);
       response.status(404).json({ error: ERROR_MESSAGES.NOT_FOUND });

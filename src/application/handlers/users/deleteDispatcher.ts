@@ -1,3 +1,4 @@
+import { USERS } from "@/domain/entities/User";
 import UserRepository from "@/infrastructure/database/repositories/user/UserRepository";
 import logger from "@/infrastructure/logger/logger";
 import createHandler from "@/utils/createHandler";
@@ -14,7 +15,7 @@ const deleteDispatcher = createHandler(async ({ request, response }) => {
   }
 
   try {
-    const dispatcher = await UserRepository.readById(id, "DISPATCHER");
+    const dispatcher = await UserRepository.readById(id, USERS.DISPATCHER);
     if (!dispatcher) {
       logger.error(request, ERROR_MESSAGES.NOT_FOUND);
       response.status(404).json({ error: ERROR_MESSAGES.NOT_FOUND });

@@ -1,4 +1,4 @@
-import type { NewUserRequest } from "@/domain/entities/User";
+import { USERS, type NewUserRequest } from "@/domain/entities/User";
 import UserRepository from "@/infrastructure/database/repositories/user/UserRepository";
 import logger from "@/infrastructure/logger/logger";
 import { createPasswordHash } from "@/infrastructure/authentication/passwordHashing";
@@ -27,7 +27,7 @@ const createOperator = createHandler(async ({ request, response }) => {
   const { name, email, username, password } = body;
 
   try {
-    const roleId = await UserRepository.readRoleId("OPERATOR");
+    const roleId = await UserRepository.readRoleId(USERS.OPERATOR);
     if (!roleId) {
       logger.error(request, ERROR_MESSAGES.UNEXPECTED_ERROR);
       response.status(500).json({ error: ERROR_MESSAGES.UNEXPECTED_ERROR });

@@ -1,4 +1,4 @@
-import type { UpdateAdminRequest } from "@/domain/entities/User";
+import { USERS, type UpdateAdminRequest } from "@/domain/entities/User";
 import UserRepository from "@/infrastructure/database/repositories/user/UserRepository";
 import logger from "@/infrastructure/logger/logger";
 import createHandler from "@/utils/createHandler";
@@ -27,7 +27,7 @@ const updateAdmin = createHandler(async ({ request, response }) => {
   const { name, email } = body;
 
   try {
-    const admin = await UserRepository.readById(id, "ADMIN");
+    const admin = await UserRepository.readById(id, USERS.ADMIN);
     if (!admin) {
       logger.error(request, ERROR_MESSAGES.NOT_FOUND);
       response.status(404).json({ error: ERROR_MESSAGES.NOT_FOUND });

@@ -1,3 +1,4 @@
+import { USERS } from "@/domain/entities/User";
 import UserRepository from "@/infrastructure/database/repositories/user/UserRepository";
 import logger from "@/infrastructure/logger/logger";
 import createHandler from "@/utils/createHandler";
@@ -9,7 +10,7 @@ const readAdmins = createHandler(async ({ request, response }) => {
   const pagination = getPagination(request);
 
   try {
-    const users = await UserRepository.readAll("ADMIN", pagination.page, pagination.limit);
+    const users = await UserRepository.readAll(USERS.ADMIN, pagination.page, pagination.limit);
     response.status(200).json({ data: users.map(getUserWithoutPassword) });
   } catch (error) {
     logger.error(request, error as string);

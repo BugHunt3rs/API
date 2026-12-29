@@ -1,3 +1,4 @@
+import { USERS } from "@/domain/entities/User";
 import UserRepository from "@/infrastructure/database/repositories/user/UserRepository";
 import logger from "@/infrastructure/logger/logger";
 import createHandler from "@/utils/createHandler";
@@ -20,7 +21,7 @@ const readDispatchers = createHandler(async ({ request, response }) => {
 
   try {
     const users = await UserRepository.readAll(
-      "DISPATCHER",
+      USERS.DISPATCHER,
       pagination.page,
       pagination.limit,
       usernameFilter,

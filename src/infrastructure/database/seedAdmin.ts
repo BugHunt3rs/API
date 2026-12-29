@@ -1,3 +1,4 @@
+import { USERS } from "@/domain/entities/User";
 import { createPasswordHash } from "@/infrastructure/authentication/passwordHashing";
 import UserRepository from "@/infrastructure/database/repositories/user/UserRepository";
 import getUserWithoutPassword from "@/utils/getUserWithoutPassword";
@@ -8,7 +9,7 @@ const DEFAULT_ADMIN_EMAIL = "admin@quimiport.local";
 const DEFAULT_ADMIN_LOGIN = "admin";
 
 export default async function seedAdmin() {
-  const existingAdmins = await UserRepository.readAll("ADMIN", 1, 1);
+  const existingAdmins = await UserRepository.readAll(USERS.ADMIN, 1, 1);
   if (existingAdmins.length > 0) {
     return null;
   }
@@ -20,7 +21,7 @@ export default async function seedAdmin() {
     );
   }
 
-  const adminRoleId = await UserRepository.readRoleId("ADMIN");
+  const adminRoleId = await UserRepository.readRoleId(USERS.ADMIN);
   if (!adminRoleId) {
     throw new Error("ADMIN role was not found in the database");
   }

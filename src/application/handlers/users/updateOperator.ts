@@ -1,4 +1,8 @@
-import type { UpdateUser, UpdateUserRequest } from "@/domain/entities/User";
+import {
+  USERS,
+  type UpdateUser,
+  type UpdateUserRequest,
+} from "@/domain/entities/User";
 import UserRepository from "@/infrastructure/database/repositories/user/UserRepository";
 import logger from "@/infrastructure/logger/logger";
 import { createPasswordHash } from "@/infrastructure/authentication/passwordHashing";
@@ -32,7 +36,7 @@ const updateOperator = createHandler(async ({ request, response }) => {
   const { name, email, password } = body;
 
   try {
-    const operator = await UserRepository.readById(id, "OPERATOR");
+    const operator = await UserRepository.readById(id, USERS.OPERATOR);
     if (!operator) {
       logger.error(request, ERROR_MESSAGES.NOT_FOUND);
       response.status(404).json({ error: ERROR_MESSAGES.NOT_FOUND });
