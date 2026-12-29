@@ -60,6 +60,16 @@ tags:
     description: Cargas de produtos químicos e seu fluxo de status
   - name: ChemicalCargoStatus
     description: Status possíveis de uma carga
+  - name: RiskClass
+    description: Classes de risco dos produtos químicos
+  - name: CompatibilityGroup
+    description: Grupos de compatibilidade dos produtos químicos
+  - name: MeasureUnity
+    description: Unidades de medida das cargas
+  - name: RequiredDocumentation
+    description: Tipos de documentação obrigatória das cargas
+  - name: TechnicalManager
+    description: Responsáveis técnicos pelas cargas
 paths:
   /v1/auth:
     post:
@@ -629,6 +639,34 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/chemicalCargoStatus/transitions:
+    get:
+      tags: [ChemicalCargoStatus]
+      summary: Retorna o mapa de transições permitidas entre status de carga
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`. Derivado diretamente das regras de domínio.
+      responses:
+        "200":
+          description: Mapa de transições por status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        allowedNext:
+                          type: array
+                          items: { type: string }
+                        requiresDocumentationFor:
+                          type: array
+                          items: { type: string }
+                        isTerminal: { type: boolean }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
   /v1/chemicalCargoStatus/{id}:
     parameters:
       - $ref: "#/components/parameters/Id"
@@ -657,6 +695,101 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/ChemicalCargoStatusResponse" }
         "400": { $ref: "#/components/responses/InvalidId" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/riskClass:
+    get:
+      tags: [RiskClass]
+      summary: Lista as classes de risco cadastradas
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
+      responses:
+        "200":
+          description: Lista de classes de risco
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/CatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/compatibilityGroup:
+    get:
+      tags: [CompatibilityGroup]
+      summary: Lista os grupos de compatibilidade cadastrados
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
+      responses:
+        "200":
+          description: Lista de grupos de compatibilidade
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/CatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/measureUnity:
+    get:
+      tags: [MeasureUnity]
+      summary: Lista as unidades de medida cadastradas
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
+      responses:
+        "200":
+          description: Lista de unidades de medida
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/CatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/requiredDocumentation:
+    get:
+      tags: [RequiredDocumentation]
+      summary: Lista os tipos de documentação obrigatória cadastrados
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
+      responses:
+        "200":
+          description: Lista de documentações obrigatórias
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/CatalogItem" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "500": { $ref: "#/components/responses/Unexpected" }
+  /v1/technicalManager:
+    get:
+      tags: [TechnicalManager]
+      summary: Lista os responsáveis técnicos cadastrados
+      description: Acesso permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`.
+      responses:
+        "200":
+          description: Lista de responsáveis técnicos
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: "#/components/schemas/TechnicalManager" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "500": { $ref: "#/components/responses/Unexpected" }
@@ -922,3 +1055,15 @@ components:
       type: object
       properties:
         data: { $ref: "#/components/schemas/ChemicalCargoStatus" }
+    CatalogItem:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        description: { type: string, example: Corrosives }
+        create_date: { type: string, format: date-time }
+    TechnicalManager:
+      type: object
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Ana Souza }
+        create_date: { type: string, format: date-time }

@@ -36,7 +36,7 @@ O que a API faz:
 - Move a carga entre os status (`Registered`, `Under Analyses`, `Under inspection`, `Released`, `Blocked`, `Moving`, `Done` e `Canceled`), recusando qualquer transição fora do fluxo permitido.
 - Exige a entrega da documentação antes de a carga seguir para inspeção e antes de ser liberada.
 - Gerencia usuários com três perfis (`ADMIN`, `OPERATOR` e `DISPATCHER`), com senhas armazenadas com hash `scrypt` e nunca retornadas nas respostas.
-- Autentica usuários via rota unificada (`POST /v1/auth`) com emissão de token Bearer assinado (`HMAC-SHA256`, válido por 8 horas).
+- Autentica usuários via rota unificada (`POST /v1/auth`) com emissão de token JWT Bearer (`jsonwebtoken`, `HS256`, válido por 8 horas).
 - Protege todas as rotas da API (exceto `POST /v1/auth`) por autenticação e autorização por perfil, retornando `401` quando não autenticado e `403` quando o perfil não tem permissão.
 - Cria automaticamente o primeiro administrador na inicialização da API via seed em TypeScript (`seedAdmin.ts`), também executável por `npm run seed`.
 - Registra logs das criações, das alterações e dos erros, e exibe as requisições recebidas no console.
@@ -56,6 +56,7 @@ Inspirado nas operações do Porto de Santos, o projeto trata a falta de padroni
 | Framework web | Express 5 |
 | ORM | Prisma 7 (com `@prisma/adapter-pg`) |
 | Banco de dados | PostgreSQL 17 |
+| Autenticação | `jsonwebtoken` (JWT `HS256`) e `node:crypto` (`scrypt`) |
 | Documentação da API | OpenAPI 3 + Swagger UI (`swagger-ui-express`) |
 | Testes | Jest com `@swc/jest` |
 | Build | `tsdown` (gera `dist/index.mjs`) |
@@ -150,6 +151,7 @@ Todas ficam no arquivo `.env` (que não vai para o Git). O `.env.example` é o m
 | `DATABASE_PASSWORD` | Senha do banco | `quimiport` |
 | `DATABASE_URL` | URL de conexão usada pela API | veja abaixo |
 | `PORT` | Porta em que a API escuta | `3000` |
+| `CORS_ORIGIN` | Origem permitida pelo middleware de CORS | `*` |
 | `ADMIN_USER_PASSWORD` | Senha do primeiro administrador (hash `scrypt` gerado automaticamente no seed); obrigatória na primeira criação | `sua-senha-segura` |
 | `ADMIN_USER_NAME` | Nome do primeiro administrador | `Administrator` (padrão) |
 | `ADMIN_USER_EMAIL` | Email do primeiro administrador | `admin@quimiport.local` (padrão) |
@@ -212,7 +214,7 @@ npm test
 npx jest tests/domain/rules/chemical_cargo/cargoStatusRules.test.ts
 ```
 
-Os testes ficam em `tests/`, espelhando a estrutura de `src/`. A suíte tem 177 testes, que cobrem:
+Os testes ficam em `tests/`, espelhando a estrutura de `src/`. A suíte tem 179 testes, que cobrem:
 
 | Área | O que é verificado |
 | :-- | :-- |
@@ -225,7 +227,7 @@ Os testes ficam em `tests/`, espelhando a estrutura de `src/`. A suíte tem 177 
 | `cancelChemicalCargo` | Cancelamento nos status permitidos; recusa em `Canceled`, `Moving` e `Done` |
 | `deliverChemicalCargoDocumentation` | Registro da documentação entregue; 400 e 404 |
 | `getCargoStatusKey` | Conversão do nome do status do banco na chave usada pela regra |
-| `passwordHashing` e `accessToken` | Geração e verificação de hash `scrypt` com salt, assinatura `HMAC-SHA256`, adulteração e expiração do token |
+| `passwordHashing` e `accessToken` | Geração e verificação de hash `scrypt` com salt, JWT `HS256` (`jsonwebtoken`) com campos RFC 7519 (`alg`, `typ`, `iat`, `exp`), rejeição de `alg: "none"`, adulteração e expiração |
 | `authenticate` e `authorize` | Validação de Bearer token (401) e controle de acesso por perfil (403) |
 | `authenticateUser` | Login válido com retorno do token, credenciais inválidas (401) e corpo inválido (400) |
 | `admin`, `operator` e `dispatcher` handlers | Criação com hash, listagem paginada e filtrada, edição com senha opcional, exclusão por perfil, conflito de unicidade (409) e ocultação da senha nas respostas |
@@ -284,8 +286,21 @@ Todas as rotas ficam sob `/v1`. As respostas de sucesso têm o formato `{ "data"
 | :-- | :-- | :-- |
 | `POST` | `/v1/chemicalCargoStatus` | Cria um status |
 | `GET` | `/v1/chemicalCargoStatus` | Lista os status |
+| `GET` | `/v1/chemicalCargoStatus/transitions` | Retorna o mapa de transições permitidas entre status |
 | `GET` | `/v1/chemicalCargoStatus/:id` | Busca um status pelo id |
 | `DELETE` | `/v1/chemicalCargoStatus/:id` | Remove um status |
+
+### Tabelas de apoio
+
+Cada tabela de apoio possui seu próprio endpoint de consulta (`GET`), permitido para `ADMIN`, `OPERATOR` e `DISPATCHER`:
+
+| Método | Rota | Descrição |
+| :-- | :-- | :-- |
+| `GET` | `/v1/riskClass` | Lista as classes de risco |
+| `GET` | `/v1/compatibilityGroup` | Lista os grupos de compatibilidade |
+| `GET` | `/v1/measureUnity` | Lista as unidades de medida |
+| `GET` | `/v1/requiredDocumentation` | Lista os tipos de documentação obrigatória |
+| `GET` | `/v1/technicalManager` | Lista os responsáveis técnicos |
 
 ### Códigos de resposta
 
@@ -531,9 +546,9 @@ O workflow [`.github/workflows/build_database_and_api.yml`](.github/workflows/bu
 
 - **Regra de transição como função pura:** `canMoveChemicalCargo(from, to, documentationDelivered)` não acessa HTTP nem banco. Ela devolve `{ canMove, cannotMoveReasons }`, e os handlers `update`, `block`, `release` e `cancel` usam a mesma função. A tabela de movimentos é tipada: se um status novo for adicionado ao enum sem atualizar a tabela, o compilador acusa.
 - **Status e perfis em tabelas:** os status de carga (`cargo_status`) e os perfis de usuário (`role`) ficam em tabelas relacionais (e não em enums do banco), e o código os identifica pelo nome, sem depender dos ids.
-- **Autenticação nativa com `node:crypto`:** o hash de senhas (`scrypt` com salt aleatório de 16 bytes) e a assinatura dos tokens Bearer (`HMAC-SHA256`, validade de 8 horas) usam apenas o módulo nativo `node:crypto` e `timingSafeEqual` (comparação em tempo constante contra *timing attacks*), evitando dependências externas de criptografia.
+- **Hash de senhas com `node:crypto` e JWT com `jsonwebtoken`:** o hash de senhas usa apenas o módulo nativo `node:crypto` (`scrypt` com salt aleatório de 16 bytes e `timingSafeEqual` contra *timing attacks*). Já a emissão e a validação dos tokens Bearer usam `jsonwebtoken`, seguindo o padrão RFC 7519 (`alg: "HS256"`, `typ: "JWT"`, `iat` e `exp` de 8 horas), com `algorithms: ["HS256"]` exigido explicitamente na verificação para evitar ataques de troca de algoritmo (`alg: "none"`).
 - **Rota unificada de login (`POST /v1/auth`):** um único endpoint autentica `ADMIN`, `OPERATOR` e `DISPATCHER`, identificando o perfil pelo cadastro no banco e embutindo `id` e `role` no token. Isso reduz duplicação de código e simplifica o fluxo de login no front-end.
-- **Autorização em duas camadas (middleware + escopo de perfil):** o middleware `authenticate` valida o Bearer token e grava o usuário em `response.locals.user`, e `authorize(...roles)` restringe cada rota aos perfis permitidos (`403` para perfis sem permissão). Nos endpoints de edição e exclusão de usuários, `UserRepository.readById(id, role)` também filtra pelo perfil da rota, impedindo que um operador altere ou exclua um administrador passando o id dele em `/v1/dispatchers/:id`.
+- **Autorização em duas camadas (middleware + escopo de perfil):** o middleware `authenticate` valida o Bearer token e grava o usuário em `response.locals.user`, e `authorize(roles)` restringe cada rota aos perfis permitidos (`403` para perfis sem permissão). Nos endpoints de edição e exclusão de usuários, `UserRepository.readById(id, role)` também filtra pelo perfil da rota, impedindo que um operador altere ou exclua um administrador passando o id dele em `/v1/dispatchers/:id`.
 - **Seed do primeiro administrador em TypeScript (`seedAdmin.ts`):** em vez de um script shell no `/docker-entrypoint-initdb.d` do PostgreSQL, o seed roda em TypeScript na inicialização da API (e via `npm run seed`). Isso mantém `createPasswordHash()` como fonte única do formato de hash, elimina a necessidade de gerar hashes manualmente (evitando erros de interpolação do `$` no `.env` do Docker Compose), funciona mesmo com volumes de banco já existentes e permite cobertura por testes unitários.
 - **`healthcheck` no PostgreSQL do `docker-compose.yml`:** `depends_on` simples apenas espera o contêiner do banco iniciar, mas não garante que o PostgreSQL já terminou de rodar o `migration.sql` e está aceitando conexões. O `healthcheck` com `pg_isready` combinado com `condition: service_healthy` garante que a API só suba e execute o `seedAdmin()` quando o banco estiver realmente pronto, evitando erros de conexão na subida do Compose.
 - **Erros em JSON:** os handlers e middlewares respondem sempre com `{ "error": ... }`, usando códigos HTTP específicos para cada situação (400, 401, 403, 404, 409 e 500).
@@ -555,4 +570,3 @@ O workflow [`.github/workflows/build_database_and_api.yml`](.github/workflows/bu
 
 - Bruno Andrade Ribeiro - RM374834
 - João Luiz Martins Neto - RM376860
-- Vinicius Ribas Quadros - RM374920

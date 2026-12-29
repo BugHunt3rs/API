@@ -36,7 +36,7 @@ What the API does:
 - Moves a cargo between statuses (`Registered`, `Under Analyses`, `Under inspection`, `Released`, `Blocked`, `Moving`, `Done` and `Canceled`), refusing any transition outside the allowed flow.
 - Requires the documentation to be delivered before a cargo goes to inspection and before it is released.
 - Manages users across three roles (`ADMIN`, `OPERATOR` and `DISPATCHER`), storing passwords as salted `scrypt` hashes and never returning them in API responses.
-- Authenticates users through a unified route (`POST /v1/auth`) that returns an `HMAC-SHA256` Bearer token valid for 8 hours.
+- Authenticates users through a unified route (`POST /v1/auth`) that returns a JWT Bearer token (`jsonwebtoken`, `HS256`, valid for 8 hours).
 - Protects every API route (except `POST /v1/auth`) with authentication and role-based authorization, returning `401` when unauthenticated and `403` when the role lacks permission.
 - Seeds the first administrator automatically on API startup via a TypeScript seed (`seedAdmin.ts`), also runnable with `npm run seed`.
 - Logs creations, updates and errors, and shows incoming requests in the console.
@@ -56,6 +56,7 @@ Inspired by the operations of the Port of Santos, the project addresses the lack
 | Web framework | Express 5 |
 | ORM | Prisma 7 (with `@prisma/adapter-pg`) |
 | Database | PostgreSQL 17 |
+| Authentication | `jsonwebtoken` (JWT `HS256`) and `node:crypto` (`scrypt`) |
 | API documentation | OpenAPI 3 + Swagger UI (`swagger-ui-express`) |
 | Tests | Jest with `@swc/jest` |
 | Build | `tsdown` (outputs `dist/index.mjs`) |
@@ -212,7 +213,7 @@ npm test
 npx jest tests/domain/rules/chemical_cargo/cargoStatusRules.test.ts
 ```
 
-Tests live in `tests/`, mirroring the structure of `src/`. The suite has 177 tests covering:
+Tests live in `tests/`, mirroring the structure of `src/`. The suite has 179 tests covering:
 
 | Area | What is checked |
 | :-- | :-- |
@@ -225,7 +226,7 @@ Tests live in `tests/`, mirroring the structure of `src/`. The suite has 177 tes
 | `cancelChemicalCargo` | Cancellation from the allowed statuses; refusal from `Canceled`, `Moving` and `Done` |
 | `deliverChemicalCargoDocumentation` | Recording the delivered documentation; 400 and 404 |
 | `getCargoStatusKey` | Converting the database status name into the key used by the rule |
-| `passwordHashing` & `accessToken` | Salted `scrypt` hashing/verification, `HMAC-SHA256` signing, tampering and expiration |
+| `passwordHashing` & `accessToken` | Salted `scrypt` hashing/verification, `jsonwebtoken` `HS256` RFC 7519 claims (`alg`, `typ`, `iat`, `exp`), rejecting `alg: "none"`, tampering and expiration |
 | `authenticate` & `authorize` | Bearer token verification (401) and role-based access control (403) |
 | `authenticateUser` | Valid login returning a token, invalid credentials (401) and invalid payloads (400) |
 | `admin`, `operator` & `dispatcher` handlers | Creation with hashed passwords, pagination and filtering, editing with optional password, role-scoped deletion, unique conflicts (409) and hiding passwords |
@@ -531,9 +532,9 @@ The workflow [`.github/workflows/build_database_and_api.yml`](../.github/workflo
 
 - **Transition rule as a pure function:** `canMoveChemicalCargo(from, to, documentationDelivered)` touches neither HTTP nor the database. It returns `{ canMove, cannotMoveReasons }`, and the `update`, `block`, `release` and `cancel` handlers use the same function. The movement table is typed: if a new status is added to the enum without updating the table, the compiler complains.
 - **Statuses and roles in tables:** cargo statuses (`cargo_status`) and user roles (`role`) live in relational tables (not database enums), and the code identifies them by name without depending on numeric ids.
-- **Native authentication with `node:crypto`:** password hashing (`scrypt` with a random 16-byte salt) and Bearer token signing (`HMAC-SHA256`, 8-hour expiration) rely solely on Node's built-in `node:crypto` module and `timingSafeEqual` (constant-time comparison to guard against timing attacks), avoiding extra crypto dependencies.
+- **Password hashing with `node:crypto` and JWTs with `jsonwebtoken`:** password hashing uses Node's built-in `node:crypto` module (`scrypt` with a random 16-byte salt and `timingSafeEqual` to guard against timing attacks). Bearer tokens are signed and verified with `jsonwebtoken` following RFC 7519 (`alg: "HS256"`, `typ: "JWT"`, `iat` and 8-hour `exp`), explicitly enforcing `algorithms: ["HS256"]` during verification to prevent algorithm-confusion (`alg: "none"`) attacks.
 - **Unified login route (`POST /v1/auth`):** a single endpoint authenticates `ADMIN`, `OPERATOR` and `DISPATCHER`, resolving the user's role from the database and embedding `id` and `role` in the token. This avoids duplicated login handlers and simplifies front-end integration.
-- **Two-layer authorization (middleware + role-scoped lookups):** `authenticate` validates the Bearer token and stores the user on `response.locals.user`, while `authorize(...roles)` restricts each route to its allowed roles (`403` otherwise). On user update and delete endpoints, `UserRepository.readById(id, role)` also scopes lookups to the route's role, preventing an operator from editing or deleting an admin by passing the admin's id to `/v1/dispatchers/:id`.
+- **Two-layer authorization (middleware + role-scoped lookups):** `authenticate` validates the Bearer token and stores the user on `response.locals.user`, while `authorize(roles)` restricts each route to its allowed roles (`403` otherwise). On user update and delete endpoints, `UserRepository.readById(id, role)` also scopes lookups to the route's role, preventing an operator from editing or deleting an admin by passing the admin's id to `/v1/dispatchers/:id`.
 - **TypeScript admin seed (`seedAdmin.ts`):** instead of a shell script in PostgreSQL's `/docker-entrypoint-initdb.d`, seeding runs in TypeScript on API startup (and via `npm run seed`). This keeps `createPasswordHash()` as the single source of truth for the hash format, avoids manual hash generation (and Docker Compose `.env` `$` interpolation pitfalls), works even on existing database volumes and is covered by unit tests.
 - **PostgreSQL `healthcheck` in `docker-compose.yml`:** a plain `depends_on` only waits for the database container to start, not for PostgreSQL to finish running `migration.sql` and accept connections. Combining `pg_isready` with `condition: service_healthy` ensures the API only starts and runs `seedAdmin()` once PostgreSQL is truly ready, preventing startup connection errors in Compose.
 - **JSON errors:** handlers and middlewares always respond with `{ "error": ... }`, using specific HTTP codes for each case (400, 401, 403, 404, 409 and 500).
@@ -555,4 +556,3 @@ The workflow [`.github/workflows/build_database_and_api.yml`](../.github/workflo
 
 - Bruno Andrade Ribeiro - RM374834
 - João Luiz Martins Neto - RM376860
-- Vinicius Ribas Quadros - RM374920
