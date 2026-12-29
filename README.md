@@ -214,7 +214,7 @@ npm test
 npx jest tests/domain/rules/chemical_cargo/cargoStatusRules.test.ts
 ```
 
-Os testes ficam em `tests/`, espelhando a estrutura de `src/`. A suíte tem 179 testes, que cobrem:
+Os testes ficam em `tests/`, espelhando a estrutura de `src/`. A suíte tem 196 testes, que cobrem:
 
 | Área | O que é verificado |
 | :-- | :-- |

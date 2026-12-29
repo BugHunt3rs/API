@@ -213,7 +213,7 @@ npm test
 npx jest tests/domain/rules/chemical_cargo/cargoStatusRules.test.ts
 ```
 
-Tests live in `tests/`, mirroring the structure of `src/`. The suite has 179 tests covering:
+Tests live in `tests/`, mirroring the structure of `src/`. The suite has 196 tests covering:
 
 | Area | What is checked |
 | :-- | :-- |
