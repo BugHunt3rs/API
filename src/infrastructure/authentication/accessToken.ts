@@ -1,59 +1,52 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import type { UserRole } from "@/domain/entities/User";
-
-type AccessTokenData = {
-  id: number;
-  role: UserRole;
-  expiresAt: number;
-};
+import jwt from "jsonwebtoken";
+import { USERS, type UserRole } from "@/domain/entities/User";
 
 const ACCESS_TOKEN_DURATION_IN_SECONDS = 60 * 60 * 8;
-const MILLISECONDS_IN_SECOND = 1000;
 
 function getAuthenticationSecret(): string {
-  return process.env["JWT_SECRET"] || "change-this-secret-in-production";
-}
+  const secret = process.env["JWT_SECRET"];
 
-function encode(value: object): string {
-  return Buffer.from(JSON.stringify(value)).toString("base64url");
-}
+  if (!secret || !secret.trim()) {
+    throw new Error("JWT_SECRET environment variable is not set");
+  }
 
-function getCurrentTimeInSeconds(): number {
-  return Math.floor(Date.now() / MILLISECONDS_IN_SECOND);
+  return secret;
 }
 
 function isUserRole(role: unknown): role is UserRole {
-  return role === "ADMIN" || role === "OPERATOR" || role === "DISPATCHER";
+  return (
+    role === USERS.ADMIN ||
+    role === USERS.OPERATOR ||
+    role === USERS.DISPATCHER
+  );
 }
 
 export function createAccessToken(id: number, role: UserRole): string {
-  const header = encode({ algorithm: "HS256", type: "JWT" });
-  const data = encode({
-    id,
-    role,
-    expiresAt: getCurrentTimeInSeconds() + ACCESS_TOKEN_DURATION_IN_SECONDS,
+  return jwt.sign({ id, role }, getAuthenticationSecret(), {
+    algorithm: "HS256",
+    expiresIn: ACCESS_TOKEN_DURATION_IN_SECONDS,
   });
-  const content = `${header}.${data}`;
-  const signature = createHmac("sha256", getAuthenticationSecret()).update(content).digest("base64url");
-  return `${content}.${signature}`;
 }
 
-export function verifyAccessToken(token: string): { id: number; role: UserRole } | null {
-  const [header, data, signature] = token.split(".");
-  if (!header || !data || !signature) return null;
-
-  const expectedSignature = createHmac("sha256", getAuthenticationSecret()).update(`${header}.${data}`).digest();
-  const receivedSignature = Buffer.from(signature, "base64url");
-  if (expectedSignature.length !== receivedSignature.length || !timingSafeEqual(expectedSignature, receivedSignature)) {
-    return null;
-  }
+export function verifyAccessToken(
+  token: string,
+): { id: number; role: UserRole } | null {
+  const secret = getAuthenticationSecret();
 
   try {
-    const decoded = JSON.parse(Buffer.from(data, "base64url").toString()) as AccessTokenData;
-    if (decoded.expiresAt <= getCurrentTimeInSeconds() || !Number.isInteger(decoded.id) || !isUserRole(decoded.role)) {
+    const decoded = jwt.verify(token, secret, {
+      algorithms: ["HS256"],
+    });
+
+    if (typeof decoded === "string") return null;
+
+    const { id, role } = decoded;
+
+    if (typeof id !== "number" || !Number.isInteger(id) || !isUserRole(role)) {
       return null;
     }
-    return { id: decoded.id, role: decoded.role };
+
+    return { id, role };
   } catch {
     return null;
   }
