@@ -38,6 +38,36 @@ const ALLOWED_CHEMICAL_CARGO_MOVEMENTS: Record<
   canceled: [],
 };
 
+export type CargoStatusTransitionRule = {
+  allowedNext: string[];
+  requiresDocumentationFor: string[];
+  isTerminal: boolean;
+};
+
+export function getCargoStatusTransitions(): Record<
+  string,
+  CargoStatusTransitionRule
+> {
+  const transitions: Record<string, CargoStatusTransitionRule> = {};
+  const statusKeys = Object.keys(ChemicalCargoStatus) as ChemicalCargoStatusKey[];
+
+  for (const statusKey of statusKeys) {
+    const description = ChemicalCargoStatus[statusKey];
+    const allowedNext = ALLOWED_CHEMICAL_CARGO_MOVEMENTS[statusKey];
+    const requiresDocumentationFor = TRANSITIONS_REQUIRING_DOCUMENTATION.filter(
+      ([requiredFrom]) => requiredFrom === statusKey,
+    ).map(([, requiredTo]) => ChemicalCargoStatus[requiredTo]);
+
+    transitions[description] = {
+      allowedNext,
+      requiresDocumentationFor,
+      isTerminal: allowedNext.length === 0,
+    };
+  }
+
+  return transitions;
+}
+
 export function canMoveChemicalCargo(
   from: ChemicalCargoStatusKey,
   to: ChemicalCargoStatusKey,
