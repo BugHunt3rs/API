@@ -3,10 +3,13 @@ import express from "express";
 import swaggerUi from "swagger-ui-express";
 import seedAdmin from "./infrastructure/database/seedAdmin";
 import { openApiDocument, swaggerOptions } from "./routes/docs/swaggerDocs";
+import { cors } from "./routes/middlewares/cors";
 import v1Router from "./routes/v1/v1Router";
 
 const app = express();
 const port = process?.env?.["PORT"] || 5173;
+
+app.use(cors);
 
 app.get("/", (_, response) => {
   response.json({ message: "ok" });
